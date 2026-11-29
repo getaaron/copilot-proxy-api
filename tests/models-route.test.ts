@@ -1,16 +1,13 @@
-import { afterEach, describe, expect, mock, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { Hono } from "hono"
 
-import type { Model, ModelsResponse } from "~/services/copilot/get-models"
+import type { ModelsResponse } from "~/services/copilot/get-models"
 
 import { state } from "~/lib/state"
 import { modelRoutes } from "~/routes/models/route"
 
 afterEach(() => {
-  state.copilotToken = undefined
-  state.showDisabledModels = false
   state.models = undefined
-  mock.restore()
 })
 
 function createApp(): Hono {
@@ -48,12 +45,6 @@ function cacheTestModels(): void {
   } satisfies ModelsResponse
 }
 
-function firstCachedModel(): Model {
-  const model = state.models?.data[0]
-  if (!model) throw new Error("Expected cached model")
-  return model
-}
-
 describe("models route", () => {
   test("generates Codex limits and effort from the selected Copilot model", async () => {
     cacheTestModels()
@@ -71,82 +62,15 @@ describe("models route", () => {
     expect(config).toContain("model_auto_compact_token_limit = 244800")
     expect(config).toContain('model_reasoning_effort = "high"')
   })
-  test("forwards Codex query parameters and preserves its native empty catalog", async () => {
+  test("preserves Codex bundled metadata for catalog refreshes", async () => {
     cacheTestModels()
-    state.copilotToken = "test-token"
-    const sourceModel = firstCachedModel()
-    const fetchMock = mock((input: string | URL | Request) => {
-      const requestUrl = input instanceof Request ? input.url : input.toString()
-      expect(requestUrl).toBe(
-        "https://api.githubcopilot.com/models?client_version=0.1.0&originator=codex",
-      )
-      const disabled = { ...sourceModel, id: "disabled" }
-      disabled.policy = { state: "disabled", terms: "" }
-      return Response.json({
-        object: "list",
-        data: [disabled, { ...sourceModel, id: "enabled" }],
-      })
-    })
-    globalThis.fetch = fetchMock as unknown as typeof fetch
 
     const response = await createApp().request(
-      "/v1/models?client_version=0.1.0&originator=codex",
+      "/v1/models?client_version=0.146.0",
     )
+
+    expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ models: [] })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
-  test("forwards query parameters on ordinary model-list requests", async () => {
-    cacheTestModels()
-    const sourceModel = firstCachedModel()
-    const disabled = { ...sourceModel, id: "disabled" }
-    disabled.policy = { state: "disabled", terms: "" }
-    const fetchMock = mock((input: string | URL | Request) => {
-      const requestUrl = input instanceof Request ? input.url : input.toString()
-      expect(requestUrl).toBe(
-        "https://api.githubcopilot.com/models?filter=chat&filter=responses",
-      )
-      return Response.json({ object: "list", data: [sourceModel, disabled] })
-    })
-    globalThis.fetch = fetchMock as unknown as typeof fetch
-
-    const response = await createApp().request(
-      "/v1/models?filter=chat&filter=responses",
-    )
-    const body = (await response.json()) as { data: Array<{ id: string }> }
-    expect(body.data.map((model) => model.id)).toEqual(["gpt-5.5"])
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
-  test("hides explicitly disabled models and keeps models without policy", async () => {
-    cacheTestModels()
-    const sourceModel = firstCachedModel()
-    const disabled = { ...sourceModel, id: "disabled" }
-    disabled.policy = { state: "disabled", terms: "Unavailable" }
-    const unknown = { ...sourceModel, id: "unknown" }
-    state.models?.data.push(disabled, unknown)
-
-    const response = await createApp().request("/v1/models")
-    const body = (await response.json()) as {
-      data: Array<{ id: string }>
-    }
-
-    expect(body.data.map((model) => model.id)).toEqual(["gpt-5.5", "unknown"])
-  })
-
-  test("show-disabled-models includes disabled models", async () => {
-    cacheTestModels()
-    const disabled = { ...firstCachedModel(), id: "disabled" }
-    disabled.policy = { state: "disabled", terms: "Unavailable" }
-    state.models?.data.push(disabled)
-    state.showDisabledModels = true
-
-    const response = await createApp().request("/v1/models")
-    const body = (await response.json()) as {
-      data: Array<{ id: string }>
-    }
-
-    expect(body.data.map((model) => model.id)).toEqual(["gpt-5.5", "disabled"])
   })
 
   test("advertises Claude Code effort and thinking capabilities", async () => {

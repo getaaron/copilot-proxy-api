@@ -470,20 +470,9 @@ test("Gemini v1 routes work without beta while preserving OpenAI and Codex /v1/m
     data: [{ id: model.id }],
   })
 
-  responseBody = { object: "list", data: [model] }
   const codexList = await server.request("/v1/models?client_version=0.146.0")
   expect(codexList.status).toBe(200)
   expect(await codexList.json()).toEqual({ models: [] })
-  responseBody = {
-    id: "reply",
-    choices: [
-      {
-        index: 0,
-        message: { role: "assistant", content: "hello" },
-        finish_reason: "stop",
-      },
-    ],
-  }
 
   const codexConfig = await server.request(
     `/v1/models/${model.id}/codex-config`,
