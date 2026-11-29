@@ -36,7 +36,11 @@ import {
 import { generateEnvScript } from "./lib/shell"
 import { state } from "./lib/state"
 import { setupCopilotToken, setupGitHubToken } from "./lib/token"
-import { cacheModels, cacheVSCodeVersion } from "./lib/utils"
+import {
+  cacheModels,
+  cacheVSCodeVersion,
+  filterDisabledModels,
+} from "./lib/utils"
 import { server } from "./server"
 
 const runServerOptionsSchema = z.object({
@@ -49,6 +53,7 @@ const runServerOptionsSchema = z.object({
   githubToken: z.string().min(1).max(4096).optional(),
   claudeCode: z.boolean(),
   showToken: z.boolean(),
+  showDisabledModels: z.boolean().optional(),
   proxyEnv: z.boolean(),
   apiKey: z.string().max(64_000).optional(),
   responsesContextTrim: z.boolean(),
@@ -76,6 +81,7 @@ export function explicitCliRuntime(options: {
       "github-token": { type: "string", short: "g" },
       "claude-code": { type: "boolean", short: "c" },
       "show-token": { type: "boolean" },
+      "show-disabled-models": { type: "boolean" },
       "proxy-env": { type: "boolean" },
       "api-key": { type: "string" },
       "responses-context-trim": { type: "boolean" },
@@ -305,6 +311,14 @@ export async function monitorProxySession(options: {
   })
 }
 
+function validateStartMode(values: RunServerOptions): void {
+  if (values.shared && !values.standalone && values.showDisabledModels) {
+    throw new Error(
+      "--show-disabled-models is only supported in standalone mode",
+    )
+  }
+}
+
 export async function runStart(options: {
   values: RunServerOptions
   explicit: RuntimeOverrides
@@ -313,6 +327,7 @@ export async function runStart(options: {
   signal?: AbortSignal
 }): Promise<void> {
   const values = runServerOptionsSchema.parse(options.values)
+  validateStartMode(values)
   const context = await cliProxyOptions(options)
   if (values.standalone || !values.shared) {
     requireDefaultStandaloneProfile(context.homeDirectory)
@@ -376,22 +391,22 @@ export async function runStart(options: {
 
 async function standaloneClaudeCommand(serverUrl: string): Promise<void> {
   const context = await cliProxyOptions()
-  const models: Array<CatalogModel> =
-    state.models?.data.map((model) => ({
-      id: model.id,
-      name: model.name,
-      vendor: model.vendor,
-      contextWindow:
-        model.capabilities.limits.max_context_window_tokens ?? null,
-      maxOutput: model.capabilities.limits.max_output_tokens ?? null,
-      supports: [],
-      endpoints:
-        model.supported_endpoints
-        ?? (model.capabilities.type === "embeddings" ?
-          ["/embeddings"]
-        : ["/chat/completions", "/responses"]),
-      preview: model.preview,
-    })) ?? []
+  const models: Array<CatalogModel> = filterDisabledModels(
+    state.models?.data ?? [],
+  ).map((model) => ({
+    id: model.id,
+    name: model.name,
+    vendor: model.vendor,
+    contextWindow: model.capabilities.limits.max_context_window_tokens ?? null,
+    maxOutput: model.capabilities.limits.max_output_tokens ?? null,
+    supports: [],
+    endpoints:
+      model.supported_endpoints
+      ?? (model.capabilities.type === "embeddings" ?
+        ["/embeddings"]
+      : ["/chat/completions", "/responses"]),
+    preview: model.preview,
+  }))
   const key = state.localApiKeys[0]
   await copyClaudeCommand({
     homeDirectory: context.homeDirectory,
@@ -423,6 +438,7 @@ export async function runServer(options: RunServerOptions): Promise<void> {
   state.rateLimitSeconds = options.rateLimit
   state.rateLimitWait = options.rateLimitWait
   state.showToken = options.showToken
+  state.showDisabledModels = options.showDisabledModels ?? false
   state.localApiKeys = parseLocalApiKeys(options.apiKey)
   state.responsesContextTrim = options.responsesContextTrim
   if (state.responsesContextTrim) {
@@ -449,9 +465,16 @@ export async function runServer(options: RunServerOptions): Promise<void> {
   await setupCopilotToken()
   await cacheModels()
 
+  const availableModels = filterDisabledModels(state.models?.data ?? [])
   consola.info(
-    `Available models (${state.models?.data.length ?? 0}):\n${state.models?.data.map((model) => `- ${model.id}`).join("\n") ?? "None"}`,
+    `Available models (${availableModels.length}):\n${availableModels.map((model) => `- ${model.id}`).join("\n") || "None"}`,
   )
+  const hiddenCount = (state.models?.data.length ?? 0) - availableModels.length
+  if (hiddenCount > 0) {
+    consola.info(
+      `${hiddenCount} model(s) disabled on GitHub are hidden. Pass --show-disabled-models to include them.`,
+    )
+  }
 
   const serverUrl = `http://localhost:${options.port}`
 
@@ -475,7 +498,7 @@ export async function runServer(options: RunServerOptions): Promise<void> {
   await httpServer.ready()
 
   consola.success(
-    `Ready — ${state.models?.data.length ?? 0} models available. Point your client at ${serverUrl}`,
+    `Ready — ${availableModels.length} models available. Point your client at ${serverUrl}`,
   )
 }
 
@@ -549,6 +572,11 @@ export const start = defineCommand({
       default: false,
       description: "Show tokens on fetch and refresh in standalone CLI mode",
     },
+    "show-disabled-models": {
+      type: "boolean",
+      default: false,
+      description: "Include models GitHub marks as disabled",
+    },
     "proxy-env": {
       type: "boolean",
       default: false,
@@ -583,6 +611,7 @@ export const start = defineCommand({
       githubToken: args["github-token"],
       claudeCode: args["claude-code"],
       showToken: args["show-token"],
+      showDisabledModels: args["show-disabled-models"],
       proxyEnv: args["proxy-env"],
       apiKey: args["api-key"],
       responsesContextTrim: args["responses-context-trim"],

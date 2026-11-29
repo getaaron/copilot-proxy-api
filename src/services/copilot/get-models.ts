@@ -3,8 +3,11 @@ import { copilotFetch } from "~/lib/copilot-fetch"
 import { HTTPError } from "~/lib/error"
 import { state } from "~/lib/state"
 
-export const getModels = async () => {
-  const response = await copilotFetch(`${copilotBaseUrl(state)}/models`, {
+export const getModels = async (query?: URLSearchParams) => {
+  const url = new URL(`${copilotBaseUrl(state)}/models`)
+  if (query) url.search = query.toString()
+
+  const response = await copilotFetch(url.toString(), {
     headers: copilotHeaders(state),
   })
 

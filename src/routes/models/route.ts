@@ -3,7 +3,8 @@ import { Hono } from "hono"
 import { forwardError } from "~/lib/error"
 import { getModelContextLimit, getModelPromptLimit } from "~/lib/model-limits"
 import { state } from "~/lib/state"
-import { cacheModels } from "~/lib/utils"
+import { cacheModels, filterDisabledModels } from "~/lib/utils"
+import { getModels } from "~/services/copilot/get-models"
 
 export const modelRoutes = new Hono()
 
@@ -36,30 +37,24 @@ modelRoutes.get("/:id/codex-config", (c) => {
 
 modelRoutes.get("/", async (c) => {
   try {
+    const query = new URL(c.req.url).searchParams
+    const upstream = query.size > 0 ? await getModels(query) : undefined
+
     // Codex appends client_version and expects its own model-catalog schema.
     // An empty catalog keeps Codex's bundled metadata and instructions; partial
     // remote entries would replace them instead of merging individual fields.
-    if (c.req.query("client_version") !== undefined) {
+    if (query.has("client_version")) {
       return c.json({ models: [] })
     }
 
-    if (!state.models) {
+    if (!upstream && !state.models) {
       // This should be handled by startup logic, but as a fallback.
       await cacheModels()
     }
 
-    const models = state.models?.data.map((model) => ({
-      id: model.id,
-      object: "model",
-      type: "model",
-      created: 0, // No date available from source
-      created_at: new Date(0).toISOString(), // No date available from source
-      owned_by: model.vendor,
-      display_name: model.name,
-      capabilities: model.capabilities,
-      supported_endpoints: model.supported_endpoints,
-      supported_capabilities: inferClaudeCodeCapabilities(model),
-    }))
+    const models = toOpenAiModelList(
+      filterDisabledModels(upstream?.data ?? state.models?.data ?? []),
+    )
 
     return c.json({
       object: "list",
@@ -70,6 +65,23 @@ modelRoutes.get("/", async (c) => {
     return await forwardError(c, error)
   }
 })
+
+function toOpenAiModelList(
+  models: Array<NonNullable<typeof state.models>["data"][number]>,
+) {
+  return models.map((model) => ({
+    id: model.id,
+    object: "model",
+    type: "model",
+    created: 0,
+    created_at: new Date(0).toISOString(),
+    owned_by: model.vendor,
+    display_name: model.name,
+    capabilities: model.capabilities,
+    supported_endpoints: model.supported_endpoints,
+    supported_capabilities: inferClaudeCodeCapabilities(model),
+  }))
+}
 
 function inferClaudeCodeCapabilities(
   model: NonNullable<typeof state.models>["data"][number],

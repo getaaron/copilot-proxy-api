@@ -3,7 +3,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test"
 import type { Model, ModelsResponse } from "~/services/copilot/get-models"
 
 import { state } from "~/lib/state"
-import { cacheModels } from "~/lib/utils"
+import { cacheModels, filterDisabledModels } from "~/lib/utils"
 
 const originalFetch = globalThis.fetch
 
@@ -11,6 +11,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch
   mock.restore()
   state.models = undefined
+  state.showDisabledModels = false
 })
 
 function model(id: string): Model {
@@ -41,6 +42,26 @@ function model(id: string): Model {
 }
 
 describe("cacheModels", () => {
+  test("visible models exclude disabled policies unless explicitly requested", () => {
+    const disabled = model("disabled")
+    disabled.policy = { state: "disabled", terms: "" }
+    const enabled = model("enabled")
+    enabled.policy = { state: "enabled", terms: "" }
+    const unknown = model("unknown")
+    const models = [disabled, enabled, unknown]
+
+    expect(filterDisabledModels(models).map((item) => item.id)).toEqual([
+      "enabled",
+      "unknown",
+    ])
+    state.showDisabledModels = true
+    expect(filterDisabledModels(models).map((item) => item.id)).toEqual([
+      "disabled",
+      "enabled",
+      "unknown",
+    ])
+  })
+
   test("does not advertise Opus 5 when Copilot omits it", async () => {
     const upstreamModels = {
       object: "list",

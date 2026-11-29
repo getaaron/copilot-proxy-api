@@ -11,6 +11,7 @@ export interface State {
   manualApprove: boolean
   rateLimitWait: boolean
   showToken: boolean
+  showDisabledModels: boolean
   localApiKeys: Array<string>
 
   /**
@@ -30,6 +31,7 @@ export const state: State = {
   manualApprove: false,
   rateLimitWait: false,
   showToken: false,
+  showDisabledModels: false,
   localApiKeys: [],
   responsesContextTrim: false,
 }

@@ -174,6 +174,21 @@ async function waitFor(predicate: () => boolean) {
 }
 
 describe("CLI standalone default", () => {
+  test("shared start rejects the standalone-only model filter override", async () => {
+    const error = await runStart({
+      ...roots(),
+      values: { ...baseValues, shared: true, showDisabledModels: true },
+      explicit: {},
+    }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    )
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain(
+      "--show-disabled-models is only supported in standalone mode",
+    )
+  })
+
   test("start, auth, and check-usage help expose opt-in --shared without leaking into runtime overrides", () => {
     for (const command of ["start", "auth", "check-usage"]) {
       const child = Bun.spawnSync([

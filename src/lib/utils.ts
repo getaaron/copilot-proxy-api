@@ -1,6 +1,6 @@
 import consola from "consola"
 
-import { getModels } from "~/services/copilot/get-models"
+import { getModels, type Model } from "~/services/copilot/get-models"
 import { getVSCodeVersion } from "~/services/get-vscode-version"
 
 import { state } from "./state"
@@ -16,6 +16,12 @@ export const isNullish = (value: unknown): value is null | undefined =>
 export async function cacheModels(): Promise<void> {
   const models = await getModels()
   state.models = models
+}
+
+export function filterDisabledModels(models: Array<Model>): Array<Model> {
+  return state.showDisabledModels ? models : (
+      models.filter((model) => model.policy?.state !== "disabled")
+    )
 }
 
 export const cacheVSCodeVersion = async () => {
