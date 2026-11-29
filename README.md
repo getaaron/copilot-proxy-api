@@ -250,9 +250,15 @@ The following command line options are available for the `start` command. By def
 | --github-token           | Provide GitHub token directly (must be generated using the `auth` subcommand) | none       | -g    |
 | --claude-code            | Generate a command to launch Claude Code with Copilot API config              | false      | -c    |
 | --show-token             | Show GitHub and Copilot tokens on fetch and refresh in standalone CLI mode    | false      | none  |
+| --show-disabled-models   | Include models GitHub marks as disabled (standalone only)                     | false      | none  |
 | --api-key                | Require one of these comma-separated API keys for proxy routes                | none       | none  |
 | --proxy-env              | Initialize proxy from environment variables                                   | false      | none  |
 | --responses-context-trim | Trim old `/responses` history to fit an estimated token budget                | false      | none  |
+
+Model listings hide models whose GitHub catalog policy state is `disabled` by
+default. Models without a policy state remain listed because their
+availability is unknown. Use `--show-disabled-models` to include disabled
+models in standalone mode.
 
 ### Auth Command Options
 
@@ -506,7 +512,7 @@ codex -c model_provider='"openai"'
 - GPT-6 Astra, GPT-6.1 Sol, and GPT-6.2 Sol use the Responses API; before forwarding, the proxy removes their incompatible sampling and logprob fields: `temperature`, `top_p`, `top_logprobs`, `logprobs`, and `message.output_text.logprobs` from `include`.
 - `service_tier` is ChatGPT-plan-specific. Codex may send it, but Copilot's Responses API rejects it, so the proxy strips it before forwarding.
 - Reasoning effort is checked against Copilot's advertised levels when available. Unsupported values return a 400 `unsupported_parameter` error; unknown capabilities are forwarded unchanged.
-- Codex model-catalog refreshes keep Codex's bundled metadata and instructions. Requests with Codex's `client_version` query receive its native empty-catalog shape; ordinary `GET /v1/models` requests still return the full OpenAI-compatible model list.
+- Codex model-catalog refreshes keep Codex's bundled metadata and instructions. Requests with Codex's `client_version` query are forwarded to GitHub and receive Codex's native empty-catalog shape. Ordinary `GET /v1/models` requests return the OpenAI-compatible model list, excluding disabled models by default. This filter does not change Codex's model picker.
 - Very large sessions are trimmed before forwarding (oldest input dropped, images replaced with placeholders) to stay under Copilot's payload ceiling. The proxy logs a warning when this happens.
 
 ### Model-specific settings and reliability

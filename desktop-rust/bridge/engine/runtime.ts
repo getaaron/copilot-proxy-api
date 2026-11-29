@@ -116,6 +116,7 @@ export async function startEngine(
   state.manualApprove = init.options?.manualApprove ?? false
   state.rateLimitSeconds = init.options?.rateLimitSeconds ?? undefined
   state.rateLimitWait = init.options?.rateLimitWait ?? false
+  state.showDisabledModels = false
   state.responsesContextTrim = init.options?.responsesContextTrim ?? false
   state.lastRequestTimestamp = undefined
   state.vsCodeVersion = DEFAULT_VSCODE_VERSION

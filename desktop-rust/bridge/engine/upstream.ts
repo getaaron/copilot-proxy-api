@@ -310,6 +310,7 @@ export function createAccountClient(
     manualApprove: false,
     rateLimitWait: false,
     showToken: false,
+    showDisabledModels: false,
     localApiKeys: [],
     responsesContextTrim: false,
   }

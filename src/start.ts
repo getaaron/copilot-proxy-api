@@ -49,6 +49,7 @@ const runServerOptionsSchema = z.object({
   githubToken: z.string().min(1).max(4096).optional(),
   claudeCode: z.boolean(),
   showToken: z.boolean(),
+  showDisabledModels: z.boolean().optional(),
   proxyEnv: z.boolean(),
   apiKey: z.string().max(64_000).optional(),
   responsesContextTrim: z.boolean(),
@@ -76,6 +77,7 @@ export function explicitCliRuntime(options: {
       "github-token": { type: "string", short: "g" },
       "claude-code": { type: "boolean", short: "c" },
       "show-token": { type: "boolean" },
+      "show-disabled-models": { type: "boolean" },
       "proxy-env": { type: "boolean" },
       "api-key": { type: "string" },
       "responses-context-trim": { type: "boolean" },
@@ -305,6 +307,14 @@ export async function monitorProxySession(options: {
   })
 }
 
+function validateStartMode(values: RunServerOptions): void {
+  if (values.shared && !values.standalone && values.showDisabledModels) {
+    throw new Error(
+      "--show-disabled-models is only supported in standalone mode",
+    )
+  }
+}
+
 export async function runStart(options: {
   values: RunServerOptions
   explicit: RuntimeOverrides
@@ -313,6 +323,7 @@ export async function runStart(options: {
   signal?: AbortSignal
 }): Promise<void> {
   const values = runServerOptionsSchema.parse(options.values)
+  validateStartMode(values)
   const context = await cliProxyOptions(options)
   if (values.standalone || !values.shared) {
     requireDefaultStandaloneProfile(context.homeDirectory)
@@ -423,6 +434,7 @@ export async function runServer(options: RunServerOptions): Promise<void> {
   state.rateLimitSeconds = options.rateLimit
   state.rateLimitWait = options.rateLimitWait
   state.showToken = options.showToken
+  state.showDisabledModels = options.showDisabledModels ?? false
   state.localApiKeys = parseLocalApiKeys(options.apiKey)
   state.responsesContextTrim = options.responsesContextTrim
   if (state.responsesContextTrim) {
@@ -549,6 +561,11 @@ export const start = defineCommand({
       default: false,
       description: "Show tokens on fetch and refresh in standalone CLI mode",
     },
+    "show-disabled-models": {
+      type: "boolean",
+      default: false,
+      description: "Include models GitHub marks as disabled",
+    },
     "proxy-env": {
       type: "boolean",
       default: false,
@@ -583,6 +600,7 @@ export const start = defineCommand({
       githubToken: args["github-token"],
       claudeCode: args["claude-code"],
       showToken: args["show-token"],
+      showDisabledModels: args["show-disabled-models"],
       proxyEnv: args["proxy-env"],
       apiKey: args["api-key"],
       responsesContextTrim: args["responses-context-trim"],
